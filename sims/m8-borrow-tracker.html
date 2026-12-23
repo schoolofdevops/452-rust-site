@@ -1,0 +1,523 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Borrow tracker</title>
+<style>
+:root{
+  --paper:#ffffff; --ink:#111111; --gray:#8a8a8a; --lightgray:#ececec;
+  --stack:#cfe3f7; --heap:#fbd9b4; --ok:#d7f0d2; --bad:#f7cfcf; --warn:#fff3b8;
+  --hand:'Patrick Hand','Segoe Print','Bradley Hand','Comic Sans MS','Marker Felt',cursive;
+  --mono:ui-monospace,'SF Mono',Menlo,Consolas,monospace;
+  --rh:1.7rem;
+}
+*{box-sizing:border-box}
+html{font-size:clamp(14px,0.4vw + 11.5px,18px)}
+body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--hand);font-size:1rem;line-height:1.35}
+#app{max-width:72rem;margin:0 auto;padding:.6rem 16px 1rem;display:flex;flex-direction:column;gap:.6rem}
+h1{font-size:1.3rem;margin:0;font-weight:normal}
+button{font-family:var(--hand);font-size:1rem;color:var(--ink);background:var(--paper);border:2px solid var(--ink);border-radius:255px 15px 225px 15px/15px 225px 15px 255px;padding:.3rem .8rem;cursor:pointer;min-height:2.4rem}
+button:hover:not(:disabled){background:var(--lightgray)}
+button:disabled{color:var(--gray);border-color:var(--gray);cursor:not-allowed}
+button.on{background:var(--ink);color:var(--paper)}
+:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+#tabs{display:flex;flex-wrap:wrap;gap:.4rem}
+#try{border:2px dashed var(--gray);border-radius:12px 4px 14px 5px;padding:.4rem .7rem;font-size:.95rem}
+#try.success{background:var(--ok);border-style:solid;border-color:var(--ink)}
+#try .dots span{display:inline-block;width:.9rem;height:.9rem;border:2px solid var(--ink);border-radius:50%;margin-right:.3rem;vertical-align:-.1rem}
+#try .dots span.done{background:var(--ink)}
+#main{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:.8rem}
+.panel{border:2px solid var(--ink);border-radius:14px 5px 16px 6px/6px 14px 5px 16px;padding:.5rem .7rem;min-width:0}
+.panel h2{font-size:1rem;font-weight:normal;margin:0 0 .3rem;color:#444}
+#codewrap{overflow-x:auto}
+#code{display:grid;grid-template-columns:max-content max-content;column-gap:.6rem;width:max-content;min-width:100%}
+#lines{font-family:var(--mono);font-size:.82rem}
+.ln{height:var(--rh);line-height:var(--rh);white-space:pre;padding-right:.5rem;border-radius:3px;cursor:default}
+.ln i{display:inline-block;width:1.7rem;color:var(--gray);font-style:normal;text-align:right;margin-right:.5rem}
+.ln.cur{background:var(--warn);outline:1px solid var(--ink)}
+.ln.cur::after{content:" <- here";font-family:var(--hand);color:#444}
+.ln.err{background:var(--bad);text-decoration:underline wavy var(--ink)}
+.ln.patched{background:var(--ok)}
+#lanes{position:relative;display:flex;gap:.35rem;height:calc(var(--rh) * var(--n));cursor:default}
+.lane{position:relative;width:4.9rem;border-left:1px dotted var(--gray)}
+.bar{position:absolute;left:.15rem;right:.15rem;border:2px solid var(--ink);border-radius:8px 3px 9px 4px;font-size:.78rem;line-height:1.1;padding:.1rem .25rem;overflow:hidden;white-space:nowrap}
+.bar.shared{background:var(--stack)}
+.bar.mut{background:var(--heap)}
+.bar.bad{background:var(--bad);border-style:dashed}
+.bar.done{opacity:.55}
+#legend{font-size:.85rem;color:#444;margin-top:.3rem}
+#mem{display:flex;gap:.6rem;align-items:stretch;min-height:11rem}
+.col{flex:1;min-width:0;display:flex;flex-direction:column;gap:.4rem}
+.col h3{margin:0;font-size:.95rem;font-weight:normal}
+.box{border:2px solid var(--ink);border-radius:10px 4px 12px 5px;padding:.35rem .5rem;font-size:.95rem}
+.box.stack{background:var(--stack)}
+.box.heap{background:var(--heap)}
+.box.moved{background:#fff;border-style:dashed;color:#555}
+.box.freed{background:#fff;border-style:dotted;color:#777}
+.box small{display:block;color:#333;font-size:.8rem}
+.tag{display:inline-block;border:2px solid var(--ink);border-radius:8px 3px 9px 4px;padding:0 .35rem;margin:.15rem .2rem 0 0;font-size:.85rem;background:#fff}
+.tag.mut{background:var(--heap)}
+.tag.shared{background:var(--stack)}
+.arrow{align-self:center;font-size:1.4rem;color:var(--ink)}
+#say{font-size:1.1rem;min-height:3.2rem;border-left:5px solid var(--ink);padding-left:.6rem}
+#predict{border:2px solid var(--ink);border-radius:12px 5px 14px 6px;padding:.5rem .7rem;background:var(--warn)}
+#predict p{margin:0 0 .4rem}
+#predict .opts{display:flex;flex-wrap:wrap;gap:.4rem}
+#err{border:2px solid var(--ink);border-radius:10px 4px 12px 5px;padding:.4rem .7rem;background:var(--bad)}
+#err code{font-family:var(--mono);font-size:.85rem}
+#verdict{margin-top:.3rem}
+#ctl{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}
+#pos{color:#444}
+#io{display:grid;grid-template-columns:1fr 1fr;gap:.8rem}
+pre{margin:0;font-family:var(--mono);font-size:.82rem;white-space:pre-wrap;min-height:3rem;cursor:default}
+#foot{font-size:.85rem;color:#555}
+[hidden]{display:none !important}
+@media (max-width:700px){
+  #main,#io{grid-template-columns:1fr}
+  #mem{min-height:0}
+}
+@media (prefers-reduced-motion:reduce){*{animation:none !important;transition:none !important}}
+.sr{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
+</style>
+</head>
+<body>
+<div id="app">
+  <h1>Borrow tracker: who may look, who may edit, and until when</h1>
+  <div id="tabs" role="group" aria-label="Choose a program"></div>
+  <div id="try"></div>
+  <div id="main">
+    <div class="panel">
+      <h2>Code and its borrows (a bar runs from where a borrow starts to its last use)</h2>
+      <div id="codewrap"><div id="code"><div id="lines"></div><div id="lanes"></div></div></div>
+      <div id="legend">Blue bar: shared borrow (look). Orange bar: mutable borrow (edit). Red dashed bar: the compiler refuses it.</div>
+    </div>
+    <div class="panel">
+      <h2>Memory</h2>
+      <div id="mem">
+        <div class="col" id="stackcol"><h3>Stack: frame of main</h3></div>
+        <div class="arrow" aria-hidden="true">&rarr;</div>
+        <div class="col" id="heapcol"><h3>Heap: buffer</h3></div>
+      </div>
+    </div>
+  </div>
+  <div id="say" aria-live="polite"></div>
+  <div id="predict" hidden></div>
+  <div id="err" hidden></div>
+  <div id="ctl">
+    <button id="back" type="button">Back</button>
+    <button id="next" type="button">Next</button>
+    <button id="reset" type="button">Reset</button>
+    <span id="pos"></span>
+  </div>
+  <div id="io">
+    <div class="panel"><h2>Program output</h2><pre id="out"></pre></div>
+    <div class="panel"><h2>Event log</h2><pre id="log"></pre></div>
+  </div>
+  <div id="foot">Teaching model, not the compiler: it steps through six small programs from the lab and shows the real error codes and first message lines. It draws one buffer and one frame, and it does not show every internal detail of <code>String</code>.</div>
+  <div class="sr" id="sr" aria-live="polite" role="status"></div>
+</div>
+
+<script id="model">
+var SCENES = [
+{ id:'work', tab:'Working order', file:'solution/src/main.rs',
+  code:[
+'fn display(ticket: &str) {',
+'    println!("Ticket {ticket}");',
+'}',
+'',
+'fn correct(ticket: &mut String, addition: &str) {',
+'    ticket.push_str(addition);',
+'}',
+'',
+'fn redeem(ticket: String) {',
+'    println!("Admitted {ticket}");',
+'}',
+'',
+'fn main() {',
+'    let mut pass = String::from("A1");',
+'    display(&pass);',
+'    correct(&mut pass, "7");',
+'    display(&pass);',
+'    redeem(pass);',
+'}'],
+  bars:[
+    {label:'&pass', kind:'shared', s:15, e:15, show:1, done:2},
+    {label:'&mut pass', kind:'mut', s:16, e:16, show:2, done:3},
+    {label:'&pass', kind:'shared', s:17, e:17, show:3, done:4}
+  ],
+  steps:[
+   {line:14, pass:'ok', heap:'A1', refs:[], out:[],
+    say:'pass is the owner: the blue stack box holds a pointer to the orange heap buffer that holds A1. It was declared with mut, so edits are allowed later.',
+    log:'line 14  pass owns the buffer "A1"'},
+   {line:15, pass:'ok', heap:'A1', refs:[{n:'&pass',k:'shared'}], out:['Ticket A1'],
+    say:'display(&pass) lends a look. Its last use is inside display, so the borrow ends on this line. Many shared borrows could be open together; this one is alone.',
+    log:'line 15  shared borrow &pass starts and ends; prints Ticket A1'},
+   {line:16, pass:'ok', heap:'A17', refs:[{n:'&mut pass',k:'mut'}], out:['Ticket A1'],
+    predict:{q:'The borrow on line 15 has ended. May correct take &mut pass now?',
+      opts:['No: E0499, the first borrow is still open','Yes: nothing else is using pass','No: E0502, display still holds a look'], ok:1,
+      explain:'A borrow ends at its last use, and display finished on line 15. Nothing else is open, so the exclusive borrow is allowed.'},
+    say:'correct(&mut pass, "7") takes the one edit pass. It changes the buffer in place: the ticket goes from A1 to A17. Nobody else may look or edit during this line.',
+    log:'line 16  mutable borrow &mut pass starts and ends; ticket A1 becomes A17'},
+   {line:17, pass:'ok', heap:'A17', refs:[{n:'&pass',k:'shared'}], out:['Ticket A1','Ticket A17'],
+    say:'A new shared borrow reads the corrected ticket. The edit borrow from line 16 is over, so looking is allowed again.',
+    log:'line 17  shared borrow &pass starts and ends; prints Ticket A17'},
+   {line:18, pass:'moved', heap:'A17', frame:true, refs:[], out:['Ticket A1','Ticket A17'],
+    say:'redeem(pass) passes the value itself, not a borrow. The owner moves into redeem: the old name pass becomes the white "moved out" box.',
+    log:'line 18  pass moved into redeem; the name pass is moved out'},
+   {line:10, pass:'moved', heap:'A17', frame:true, refs:[], out:['Ticket A1','Ticket A17','Admitted A17'],
+    say:'Inside redeem the ticket prints Admitted A17.',
+    log:'line 10  redeem prints Admitted A17'},
+   {line:19, pass:'moved', heap:'freed', frame:false, refs:[], out:['Ticket A1','Ticket A17','Admitted A17'],
+    say:'redeem finished and owned the ticket, so the buffer is freed. The program ends: Ticket A1, Ticket A17, Admitted A17.',
+    log:'line 19  buffer freed when redeem ends'}
+  ]},
+
+{ id:'e0502', tab:'Look, then edit (E0502)', file:'broken/shared_then_mut.rs',
+  code:[
+'fn display(ticket: &str) {',
+'    println!("Ticket {ticket}");',
+'}',
+'',
+'fn correct(ticket: &mut String, addition: &str) {',
+'    ticket.push_str(addition);',
+'}',
+'',
+'fn main() {',
+'    let mut pass = String::from("A1");',
+'    let view = &pass;',
+'    correct(&mut pass, "7");',
+'    display(view);',
+'}'],
+  bars:[
+    {label:'view', kind:'shared', s:11, e:13, show:1, done:99},
+    {label:'&mut pass', kind:'mut', s:12, e:12, show:2, done:99, bad:2}
+  ],
+  steps:[
+   {line:10, pass:'ok', heap:'A1', refs:[], out:[],
+    say:'pass owns the buffer "A1".', log:'line 10  pass owns the buffer "A1"'},
+   {line:11, pass:'ok', heap:'A1', refs:[{n:'view',k:'shared'}], out:[],
+    say:'view stores a shared borrow of pass. The bar will last until view is used for the last time. Line 13 uses it, so the bar covers lines 11 to 13.',
+    log:'line 11  shared borrow view starts; its last use is line 13'},
+   {line:12, pass:'ok', heap:'A1', refs:[{n:'view',k:'shared'},{n:'&mut pass',k:'mut'}], out:[],
+    predict:{q:'view is still going to be used on line 13. What does the compiler say about &mut pass on line 12?',
+      opts:['Fine: correct finishes before line 13','E0502: edit while a look is still in use','E0596: pass is not mut'], ok:1,
+      explain:'view is used again on line 13, so its borrow is still open on line 12. An edit may not start while a look is still going to be used.'},
+    err:{code:'E0502', mean:'A mutable use while a shared borrow is still used later.', msg:'cannot borrow `pass` as mutable because it is also borrowed as immutable', line:12},
+    say:'The orange edit bar starts inside the blue bar. Many looks may overlap, but one edit must be alone, so the compiler stops.',
+    log:'line 12  error[E0502]: cannot borrow `pass` as mutable because it is also borrowed as immutable'},
+   {line:13, pass:'ok', heap:'A1', refs:[{n:'view',k:'shared'}], out:[],
+    err:{code:'E0502', mean:'A mutable use while a shared borrow is still used later.', msg:'cannot borrow `pass` as mutable because it is also borrowed as immutable', line:12},
+    say:'This last use of view is what keeps the blue bar open through line 12. Nothing ran: the compiler refuses before the program starts. The next program fixes it by order.',
+    log:'line 13  last use of view; no program output because it does not compile'}
+  ]},
+
+{ id:'fix', tab:'Fix by order', file:'broken/shared_then_mut.rs (lines 12 and 13 swapped)',
+  code:[
+'fn display(ticket: &str) {',
+'    println!("Ticket {ticket}");',
+'}',
+'',
+'fn correct(ticket: &mut String, addition: &str) {',
+'    ticket.push_str(addition);',
+'}',
+'',
+'fn main() {',
+'    let mut pass = String::from("A1");',
+'    let view = &pass;',
+'    display(view);',
+'    correct(&mut pass, "7");',
+'}'],
+  bars:[
+    {label:'view', kind:'shared', s:11, e:12, show:1, done:3},
+    {label:'&mut pass', kind:'mut', s:13, e:13, show:3, done:99}
+  ],
+  steps:[
+   {line:10, pass:'ok', heap:'A1', refs:[], out:[],
+    say:'pass owns the buffer "A1".', log:'line 10  pass owns the buffer "A1"'},
+   {line:11, pass:'ok', heap:'A1', refs:[{n:'view',k:'shared'}], out:[],
+    say:'view borrows pass. Its last use is now line 12, so the bar covers lines 11 and 12 only.',
+    log:'line 11  shared borrow view starts; its last use is line 12'},
+   {line:12, pass:'ok', heap:'A1', refs:[{n:'view',k:'shared'}], out:['Ticket A1'],
+    say:'display(view) is the last use of view. The borrow ends here, not at the closing brace.',
+    log:'line 12  last use of view; prints Ticket A1; the borrow ends'},
+   {line:13, pass:'ok', heap:'A17', refs:[{n:'&mut pass',k:'mut'}], out:['Ticket A1'],
+    predict:{q:'view is still in scope until the closing brace. Is &mut pass allowed on line 13?',
+      opts:['No: E0502, view is still alive','Yes: view has no later use','No: E0499, two edits'], ok:1,
+      explain:'The compiler counts to the last use, not to the brace. view has no later use, so the edit may start.'},
+    say:'The edit starts after the blue bar ended. Nothing overlaps, so the program compiles and the ticket becomes A17.',
+    log:'line 13  mutable borrow &mut pass starts after view ended; ticket A1 becomes A17'}
+  ]},
+
+{ id:'e0499', tab:'Two edits (E0499)', file:'broken/two_mutable.rs',
+  code:[
+'fn correct(ticket: &mut String, addition: &str) {',
+'    ticket.push_str(addition);',
+'}',
+'',
+'fn main() {',
+'    let mut pass = String::from("A1");',
+'    let first = &mut pass;',
+'    let second = &mut pass;',
+'    correct(first, "7");',
+'    correct(second, "!");',
+'}'],
+  bars:[
+    {label:'first', kind:'mut', s:7, e:9, show:1, done:99},
+    {label:'second', kind:'mut', s:8, e:10, show:2, done:99, bad:2}
+  ],
+  steps:[
+   {line:6, pass:'ok', heap:'A1', refs:[], out:[],
+    say:'pass owns the buffer "A1" and was declared with mut.', log:'line 6  pass owns the buffer "A1"'},
+   {line:7, pass:'ok', heap:'A1', refs:[{n:'first',k:'mut'}], out:[],
+    say:'first holds the one edit pass. It is used again on line 9, so its bar covers lines 7 to 9.',
+    log:'line 7  mutable borrow first starts; its last use is line 9'},
+   {line:8, pass:'ok', heap:'A1', refs:[{n:'first',k:'mut'},{n:'second',k:'mut'}], out:[],
+    predict:{q:'first is still used on line 9. What does the compiler say about a second &mut pass on line 8?',
+      opts:['Fine: both may edit','E0502: a look is in the way','E0499: second edit while the first is still used'], ok:2,
+      explain:'Only one mutable borrow may be open at a time. first is used again on line 9, so it is still open on line 8.'},
+    err:{code:'E0499', mean:'A second mutable borrow while the first is still used later.', msg:'cannot borrow `pass` as mutable more than once at a time', line:8},
+    say:'Two orange bars overlap on lines 8 and 9. One edit excludes everything else, including another edit.',
+    log:'line 8  error[E0499]: cannot borrow `pass` as mutable more than once at a time'},
+   {line:9, pass:'ok', heap:'A1', refs:[{n:'first',k:'mut'}], out:[],
+    err:{code:'E0499', mean:'A second mutable borrow while the first is still used later.', msg:'cannot borrow `pass` as mutable more than once at a time', line:8},
+    say:'This use of first keeps its bar open across line 8. Nothing ran. If first were used before line 8 and never after, the program would compile.',
+    log:'line 9  last use of first; no program output because it does not compile'}
+  ]},
+
+{ id:'e0596', tab:'Forgot mut (E0596)', file:'broken/not_mut.rs',
+  code:[
+'fn correct(ticket: &mut String, addition: &str) {',
+'    ticket.push_str(addition);',
+'}',
+'',
+'fn main() {',
+'    let pass = String::from("A1");',
+'    correct(&mut pass, "7");',
+'    println!("{pass}");',
+'}'],
+  bars:[
+    {label:'&mut pass', kind:'mut', s:7, e:7, show:1, done:99, bad:1}
+  ],
+  steps:[
+   {line:6, pass:'notmut', heap:'A1', refs:[], out:[],
+    say:'pass owns the buffer "A1", but this name was declared without mut. The owner may be read, never edited.',
+    log:'line 6  pass owns the buffer "A1" (not mut)'},
+   {line:7, pass:'notmut', heap:'A1', refs:[{n:'&mut pass',k:'mut'}], out:[],
+    predict:{q:'Line 7 asks for &mut pass, but pass is not declared mut. What does the compiler say?',
+      opts:['E0499: too many edits','E0596: cannot borrow as mutable, not declared mut','E0502: a look is in the way'], ok:1,
+      explain:'An edit borrow needs an owner that allows edits. No other borrow exists here, so this is about the name pass, not about overlap.'},
+    err:{code:'E0596', mean:'An exclusive borrow of a name that is not declared mut.', msg:'cannot borrow `pass` as mutable, as it is not declared as mutable', line:7},
+    say:'The fix is the help line from the compiler: write let mut pass on line 6.',
+    log:'line 7  error[E0596]: cannot borrow `pass` as mutable, as it is not declared as mutable'},
+   {line:6, pass:'ok', heap:'A1', refs:[], out:[], patch:{6:'    let mut pass = String::from("A1");'},
+    say:'With mut added, the name allows edits and line 7 is accepted. This is the only error of the four that is about the owner, not about overlap.',
+    log:'line 6  fixed: let mut pass'}
+  ]},
+
+{ id:'e0382', tab:'Use after redeem (E0382)', file:'broken/display_after_redeem.rs',
+  code:[
+'fn display(ticket: &str) {',
+'    println!("Ticket {ticket}");',
+'}',
+'',
+'fn redeem(ticket: String) {',
+'    println!("Admitted {ticket}");',
+'}',
+'',
+'fn main() {',
+'    let pass = String::from("A17");',
+'    redeem(pass);',
+'    display(&pass);',
+'}'],
+  bars:[
+    {label:'&pass', kind:'shared', s:12, e:12, show:3, done:99, bad:3}
+  ],
+  steps:[
+   {line:10, pass:'ok', heap:'A17', refs:[], out:[],
+    say:'pass owns the buffer "A17".', log:'line 10  pass owns the buffer "A17"'},
+   {line:11, pass:'moved', heap:'A17', frame:true, refs:[], out:[],
+    say:'redeem(pass) moves the owner into redeem. The old name pass is now the white "moved out" box.',
+    log:'line 11  pass moved into redeem'},
+   {line:11, pass:'moved', heap:'freed', frame:false, refs:[], out:[],
+    say:'redeem finished, so the buffer is freed. pass has no value to lend.',
+    log:'line 11  buffer freed when redeem ends'},
+   {line:12, pass:'moved', heap:'freed', frame:false, refs:[{n:'&pass',k:'shared'}], out:[],
+    predict:{q:'display only looks. Is display(&pass) allowed on line 12?',
+      opts:['Yes: a look never hurts','E0502: the owner is being edited','No: E0382, pass was moved out on line 11'], ok:2,
+      explain:'A borrow needs an owner. The value was moved into redeem, so the name pass has nothing left to lend.'},
+    err:{code:'E0382', mean:'The value was moved out, so the old name cannot be borrowed.', msg:'borrow of moved value: `pass`', line:12},
+    say:'Moving is different from borrowing: after a move the old name is empty. To keep using the ticket, borrow it, or redeem last.',
+    log:'line 12  error[E0382]: borrow of moved value: `pass`'}
+  ]}
+];
+
+/* Pure view model: what to show at step i. A predict step shows the previous picture until revealed. */
+function viewAt(sc, i, revealed){
+  var st = sc.steps[i];
+  var pending = !!st.predict && !revealed;
+  var base = pending ? sc.steps[Math.max(0,i-1)] : st;
+  var bars = [];
+  for (var b=0;b<sc.bars.length;b++){
+    var bar = sc.bars[b];
+    var visible = pending ? bar.show < i : bar.show <= i;
+    if (visible) bars.push({idx:b,label:bar.label,kind:bar.kind,s:bar.s,e:bar.e,
+      bad: bar.bad!==undefined && bar.bad<=i && !pending,
+      done: bar.done<=i && !pending});
+  }
+  return {
+    line: st.line, pending: pending,
+    say: pending ? 'Predict first: what will the compiler do on this line?' : st.say,
+    pass: base.pass, heap: base.heap, frame: !!base.frame, refs: pending ? (i>0?sc.steps[i-1].refs:[]) : st.refs,
+    out: base.out, err: (!pending && st.err) ? st.err : null,
+    patch: (!pending && st.patch) ? st.patch : null,
+    bars: bars
+  };
+}
+function logAt(sc, i, revealedMap){
+  var r=[]; for (var k=0;k<=i;k++){ if (!sc.steps[k].predict || revealedMap[k]) r.push(sc.steps[k].log); }
+  return r;
+}
+</script>
+
+<script>
+(function(){
+  var sceneIdx = 0, i = 0;
+  var answers = {};   // key scene:step -> chosen option index or -1 (skipped)
+  var $ = function(id){return document.getElementById(id)};
+  function key(s,k){return SCENES[s].id+':'+k}
+  function revealed(s,k){ return answers[key(s,k)] !== undefined }
+  function revMap(s){ var m={}; for (var k=0;k<SCENES[s].steps.length;k++) m[k]=revealed(s,k); return m; }
+  function esc(t){return String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')}
+  function el(tag,cls,html){var e=document.createElement(tag); if(cls) e.className=cls; if(html!==undefined) e.innerHTML=html; return e}
+
+  function errPredicts(){ var r=[]; SCENES.forEach(function(sc,s){ sc.steps.forEach(function(st,k){ if(st.predict && st.err) r.push([s,k]) }) }); return r }
+
+  function renderTry(){
+    var list = errPredicts(), done = 0;
+    var dots = '';
+    list.forEach(function(p){ var d = revealed(p[0],p[1]); if(d) done++; dots += '<span class="'+(d?'done':'')+'"></span>'; });
+    var t = $('try');
+    var ok = done===list.length;
+    t.className = ok ? 'success' : '';
+    t.innerHTML = '<span class="dots" aria-hidden="true">'+dots+'</span><strong>Try this:</strong> ' +
+      (ok ? 'You met all four compiler errors. A borrow lasts until its last use; many looks may overlap, but an edit must be alone; an edit needs a name declared mut; a moved name has nothing to lend.'
+          : 'open each program with an error tab and predict the compiler before it answers ('+done+' of '+list.length+' predicted).');
+  }
+
+  function renderTabs(){
+    var t = $('tabs'); t.innerHTML='';
+    SCENES.forEach(function(sc,s){
+      var b = el('button', s===sceneIdx?'on':'', esc(sc.tab)); b.type='button';
+      b.setAttribute('aria-pressed', s===sceneIdx);
+      b.title='Show ' + sc.file;
+      b.onclick=function(){ sceneIdx=s; i=0; render(); };
+      t.appendChild(b);
+    });
+  }
+
+  function render(){
+    var sc = SCENES[sceneIdx];
+    var v = viewAt(sc, i, revealed(sceneIdx,i));
+    renderTabs(); renderTry();
+
+    // code
+    var L = $('lines'); L.innerHTML='';
+    sc.code.forEach(function(txt,k){
+      var n = k+1; var patched = v.patch && v.patch[n];
+      var d = el('div','ln'+(n===v.line?' cur':'')+(v.err && v.err.line===n?' err':'')+(patched?' patched':''));
+      d.innerHTML = '<i>'+n+'</i>'+esc(patched||txt);
+      L.appendChild(d);
+    });
+    // lanes: one column per reference
+    var lanes = $('lanes'); lanes.innerHTML='';
+    lanes.style.setProperty('--n', sc.code.length);
+    sc.bars.forEach(function(bar,b){
+      var lane = el('div','lane'); lane.setAttribute('aria-hidden','true');
+      v.bars.forEach(function(x){
+        if (x.idx!==b) return;
+        var d = el('div','bar '+x.kind+(x.bad?' bad':'')+(x.done?' done':''), esc(x.label));
+        d.style.top = 'calc(var(--rh) * '+(x.s-1)+' + 2px)';
+        d.style.height = 'calc(var(--rh) * '+(x.e-x.s+1)+' - 4px)';
+        d.title = (x.kind==='shared'?'Shared borrow (look)':'Mutable borrow (edit)')+': lines '+x.s+' to '+x.e;
+        lane.appendChild(d);
+      });
+      lanes.appendChild(lane);
+    });
+
+    // memory
+    var sc1 = $('stackcol'); sc1.innerHTML='<h3>Stack: frame of main</h3>';
+    var pb;
+    if (v.pass==='moved') pb = el('div','box moved','pass<small>moved out</small>');
+    else pb = el('div','box stack','pass<small>owner'+(v.pass==='notmut'?', not mut':'')+'</small>');
+    if (v.pass!=='moved'){
+      v.refs.forEach(function(r){ pb.appendChild(el('span','tag '+r.k, esc(r.n)+(r.k==='mut'?' (edit)':' (look)'))); });
+    }
+    sc1.appendChild(pb);
+    if (v.frame){ var f = el('div','box stack','ticket<small>frame of redeem, owner now</small>'); sc1.appendChild(f); }
+    var hc = $('heapcol'); hc.innerHTML='<h3>Heap: buffer</h3>';
+    if (v.heap==='freed') hc.appendChild(el('div','box freed','buffer<small>freed</small>'));
+    else hc.appendChild(el('div','box heap','"'+v.heap+'"<small>buffer</small>'));
+
+    // say / predict / error
+    $('say').textContent = v.say;
+    var P = $('predict'); P.hidden = !v.pending; P.innerHTML='';
+    if (v.pending){
+      var pr = sc.steps[i].predict;
+      P.appendChild(el('p','', '<strong>Predict.</strong> '+esc(pr.q)));
+      var o = el('div','opts');
+      pr.opts.forEach(function(t,k){
+        var b = el('button','',esc(t)); b.type='button';
+        b.onclick=function(){ answers[key(sceneIdx,i)]=k; render(); $('next').focus(); };
+        o.appendChild(b);
+      });
+      P.appendChild(o);
+      P.appendChild(el('p','','<small>Or press Next to see the answer without guessing.</small>'));
+    }
+    var E = $('err'); E.hidden = !v.err; E.innerHTML='';
+    var verdictHtml = '';
+    var a = answers[key(sceneIdx,i)];
+    if (sc.steps[i].predict && a!==undefined){
+      var pr2 = sc.steps[i].predict;
+      verdictHtml = '<div id="verdict"><strong>'+(a===-1?'You skipped the prediction.':(a===pr2.ok?'You predicted: '+esc(pr2.opts[a])+'. Right.':'You predicted: '+esc(pr2.opts[a])+'. Not quite; the answer is: '+esc(pr2.opts[pr2.ok])+'.'))+'</strong> '+esc(pr2.explain)+'</div>';
+    }
+    if (v.err){
+      E.innerHTML = '<strong>error['+v.err.code+']</strong>, line '+v.err.line+': '+esc(v.err.mean)+'<br><code>'+esc(v.err.msg)+'</code>'+verdictHtml;
+    } else if (verdictHtml){
+      E.hidden=false; E.style.background='var(--ok)'; E.innerHTML=verdictHtml;
+    }
+    if (v.err) E.style.background='';
+
+    $('out').textContent = v.out.length ? v.out.join('\n') : (v.err ? '(does not compile: nothing runs)' : '(nothing printed yet)');
+    $('log').textContent = logAt(sc, i, revMap(sceneIdx)).join('\n');
+    $('pos').textContent = 'Step '+(i+1)+' of '+sc.steps.length+' - '+sc.tab;
+    $('back').disabled = i===0;
+    $('next').disabled = (i===sc.steps.length-1) && !v.pending;
+
+    // screen reader text
+    var txt = 'Step '+(i+1)+' of '+sc.steps.length+', line '+v.line+'. '+v.say+' ';
+    txt += v.pass==='moved' ? 'Owner pass: moved out. ' : 'Owner pass holds '+(v.heap==='freed'?'nothing':v.heap)+'. ';
+    if (v.refs.length) txt += 'Open borrows: '+v.refs.map(function(r){return r.n+' ('+(r.k==='mut'?'mutable':'shared')+')'}).join(', ')+'. ';
+    if (v.err) txt += 'Error '+v.err.code+': '+v.err.msg+'.';
+    $('sr').textContent = txt;
+  }
+
+  function next(){
+    var sc = SCENES[sceneIdx], st = sc.steps[i];
+    if (st.predict && !revealed(sceneIdx,i)){ answers[key(sceneIdx,i)] = -1; render(); return; }
+    if (i < sc.steps.length-1){ i++; render(); }
+  }
+  function back(){ if (i>0){ i--; render(); } }
+  function reset(){ answers={}; sceneIdx=0; i=0; render(); }
+  $('next').onclick=next; $('back').onclick=back; $('reset').onclick=reset;
+  document.addEventListener('keydown',function(e){
+    if (e.altKey||e.ctrlKey||e.metaKey) return;
+    if (e.key==='ArrowRight'){ e.preventDefault(); next(); }
+    else if (e.key==='ArrowLeft'){ e.preventDefault(); back(); }
+  });
+  window.__sim = {next:next, back:back, reset:reset, state:function(){return {scene:sceneIdx,step:i}}};
+  render();
+})();
+</script>
+</body>
+</html>

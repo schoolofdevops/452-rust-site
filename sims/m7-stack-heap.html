@@ -1,0 +1,435 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stack and heap stepper</title>
+<style>
+:root{
+  --paper:#ffffff; --ink:#1e1e1e; --gray:#757575; --line:#bdbdbd;
+  --blue:#dae8fc; --orange:#ffe6cc; --red:#f8cecc; --green:#d5e8d4;
+  --hand:"Patrick Hand","Segoe Print","Bradley Hand","Marker Felt","Comic Sans MS",cursive;
+  --mono:ui-monospace,Menlo,Consolas,"Courier New",monospace;
+}
+*{box-sizing:border-box}
+html{font-size:clamp(14px,0.4vw + 11px,17px)}
+body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--hand);line-height:1.35}
+#app{max-width:62rem;margin:0 auto;padding:.6rem .8rem 1rem;display:flex;flex-direction:column;gap:.6rem}
+header{display:flex;flex-wrap:wrap;gap:.4rem .9rem;align-items:center;justify-content:space-between}
+h1{font-size:1.25rem;margin:0;font-weight:normal}
+.pick{display:flex;gap:.4rem;align-items:center}
+label{color:var(--gray)}
+select,button{font:inherit;color:var(--ink);background:var(--paper);border:2px solid var(--ink);
+  border-radius:255px 14px 225px 14px/14px 225px 14px 255px;padding:.25rem .8rem;cursor:pointer;min-height:2.2rem}
+select{max-width:100%;min-width:0;width:100%}
+.stage>*{min-width:0}
+.pick{flex:1 1 14rem;min-width:0}
+button:hover:not(:disabled),select:hover{background:var(--blue)}
+button:disabled{color:var(--gray);border-color:var(--line);cursor:default}
+:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+.stage{display:grid;grid-template-columns:clamp(190px,36%,300px) 1fr;gap:.7rem;align-items:start}
+#code{list-style:none;margin:0;padding:.4rem 0;border:2px solid var(--ink);
+  border-radius:12px 3px 14px 3px/3px 12px 3px 14px;font-family:var(--mono);font-size:.82rem;cursor:default;overflow-x:auto}
+#code li{display:flex;gap:.5rem;padding:.08rem .5rem .08rem .3rem;white-space:pre;border-left:5px solid transparent;min-height:1.25rem}
+#code li .n{color:var(--gray);width:1.4rem;text-align:right;flex:none}
+#code li.cur{background:var(--blue);border-left-color:var(--ink);font-weight:bold}
+#code li.gone{text-decoration:line-through;color:var(--gray)}
+#pic{border:2px solid var(--line);border-radius:3px 14px 3px 14px/14px 3px 14px 3px;padding:.2rem;cursor:default}
+#pic svg{display:block;width:100%;height:auto}
+#pic text{font-family:var(--hand);fill:var(--ink)}
+#pic .gray{fill:var(--gray)}
+#pic .mono{font-family:var(--mono)}
+#panel{border:2px solid var(--ink);border-radius:14px 3px 14px 3px/3px 14px 3px 14px;padding:.5rem .7rem;min-height:5.2rem;cursor:default}
+#panel .meta{color:var(--gray);font-size:.85rem}
+#panel p{margin:.2rem 0}
+.opts{display:flex;flex-wrap:wrap;gap:.4rem;margin-top:.4rem}
+.opts button{text-align:left}
+.verdict{font-weight:bold}
+.controls{display:flex;gap:.5rem;flex-wrap:wrap;align-items:center}
+.controls .hint{color:var(--gray);font-size:.85rem}
+#out{border:2px dashed var(--gray);border-radius:6px;padding:.4rem .7rem;font-family:var(--mono);font-size:.8rem;min-height:3.4rem;cursor:default}
+#out .lbl{font-family:var(--hand);color:var(--gray);font-size:.85rem;display:block}
+#out .err{background:var(--red);border:2px solid var(--ink);padding:.3rem .5rem;margin-top:.2rem;white-space:normal;font-family:var(--mono)}
+#out .err b{font-family:var(--hand);font-size:.95rem}
+#out .err .plain{font-family:var(--hand);font-size:.95rem;display:block;margin-top:.15rem}
+.note{color:var(--gray);font-size:.8rem;margin:0}
+.tally{color:var(--gray);font-size:.85rem}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+@media (max-width:620px){
+  header{flex-direction:column;align-items:stretch}
+  .pick{flex:none}
+  .stage{grid-template-columns:1fr}
+  #code{font-size:.78rem}
+}
+@media (prefers-reduced-motion:reduce){*{animation:none !important;transition:none !important}}
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1>Stack and heap stepper</h1>
+    <div class="pick"><label for="prog">Program</label><select id="prog" title="Choose which program to step through"></select></div>
+  </header>
+  <p class="note" id="progNote"></p>
+  <section class="stage">
+    <ol id="code" aria-label="Program code, current line marked"></ol>
+    <div id="pic"></div>
+  </section>
+  <section id="panel" aria-label="What changed"></section>
+  <div class="controls">
+    <button id="back" type="button" title="Go back one step (left arrow)">Back</button>
+    <button id="next" type="button" title="Run the next line (right arrow)">Next</button>
+    <button id="reset" type="button" title="Start this program again">Reset</button>
+    <span class="hint" id="count"></span>
+    <span class="tally" id="tally"></span>
+  </div>
+  <div id="out" aria-label="Program output"></div>
+  <p class="note">Teaching model, not the real system. It draws a String as a pointer, a length and a capacity on the stack, with the bytes in one heap buffer. It leaves out real memory addresses, the allocator and any extra bookkeeping. Capacity is 3 here, as in the lab run; Rust does not promise that. Error text is the first line of the real compiler message from the lab; the real message has more lines.</p>
+  <div class="sr" id="live" aria-live="polite" aria-atomic="true"></div>
+</div>
+
+<script>
+/*DATA-START*/
+const S3 = (n,b)=>({n:n,k:'str',buf:b,len:3,cap:3});
+const MV = n=>({n:n,k:'moved'});
+const INT = (n,v)=>({n:n,k:'int',v:v});
+const HB = id=>({id:id,text:'A17',freed:false});
+const HF = id=>({id:id,text:'A17',freed:true});
+const ST = (main,callee,heap,out,err)=>({main:main,callee:callee||null,heap:heap,out:out||[],err:err||null});
+const FR = (name,vars)=>({name:name,vars:vars});
+
+const COMMON_FNS = [
+  'fn display(ticket: String) {',
+  '    println!("Ticket {ticket}");',
+  '}',
+  '',
+  'fn redeem(ticket: String) {',
+  '    println!("Admitted {ticket}");',
+  '}',
+  ''
+];
+
+const E_USE = {code:'E0382', plain:'A value was used after it moved to a new owner.',
+  first:'error[E0382]: use of moved value: `pass`', where:'src/main.rs:12:12'};
+const E_BORROW = {code:'E0382', plain:'A value was used after it moved. println! only looks at a value, so the message says "borrow".',
+  first:'error[E0382]: borrow of moved value: `pass`', where:''};
+
+const PROGRAMS = [
+{
+  id:'solution', title:'1. Solution: clone, then move (labs/m7/solution)',
+  note:'This program compiles and runs. Step through it, then try programs 2 and 3, which the compiler rejects.',
+  code: COMMON_FNS.concat([
+    'fn main() {',
+    '    let pass = String::from("A17");',
+    '    display(pass.clone());',
+    '    redeem(pass);',
+    '',
+    '    let seat = 12;',
+    '    let next_seat = seat;',
+    '    println!("seat {seat}, next {next_seat}");',
+    '}']),
+  steps:[
+   {line:0, text:'Nothing has run yet. Press Next to run line 10.', s:ST([],null,[])},
+   {line:10, text:'String::from puts the bytes A17 in a heap buffer. The name pass lives on the stack and holds a pointer to the buffer, a length of 3 and a capacity of 3.',
+     s:ST([S3('pass',1)],null,[HB(1)])},
+   {line:11, text:'pass.clone() builds a second heap buffer with its own copy of A17. The copy has its own pointer. pass and buffer 1 do not change.',
+     s:ST([S3('pass',1),Object.assign(S3('clone() result',2),{temp:true})],null,[HB(1),HB(2)])},
+   {line:1, text:'The copy moves into display as its parameter ticket. ticket now owns buffer 2.',
+     s:ST([S3('pass',1)],FR('display',[S3('ticket',2)]),[HB(1),HB(2)])},
+   {line:2, text:'display prints the text it owns.',
+     s:ST([S3('pass',1)],FR('display',[S3('ticket',2)]),[HB(1),HB(2)],['Ticket A17'])},
+   {line:3, text:'The closing brace of display ends ticket, so its owner is gone and buffer 2 is freed. pass and buffer 1 are untouched.',
+     s:ST([S3('pass',1)],null,[HB(1),HF(2)],['Ticket A17'])},
+   {line:12, text:'redeem(pass) moves pass into the parameter ticket. The stack values are handed over and pass becomes the white moved-out box. Buffer 1 does not change at all.',
+     s:ST([MV('pass')],FR('redeem',[S3('ticket',1)]),[HB(1),HF(2)],['Ticket A17'])},
+   {line:6, text:'redeem prints the text it owns.',
+     s:ST([MV('pass')],FR('redeem',[S3('ticket',1)]),[HB(1),HF(2)],['Ticket A17','Admitted A17'])},
+   {line:7, text:'The closing brace of redeem ends ticket, the only owner of buffer 1, so buffer 1 is freed. One owner means exactly one free.',
+     s:ST([MV('pass')],null,[HF(1),HF(2)],['Ticket A17','Admitted A17'])},
+   {line:14, text:'seat is an integer. The number 12 sits right in the stack box. There is no heap buffer.',
+     s:ST([MV('pass'),INT('seat',12)],null,[HF(1),HF(2)],['Ticket A17','Admitted A17'])},
+   {line:15, text:'An integer is copied, so next_seat gets its own 12 and seat keeps its 12. Both names stay usable.',
+     predict:{q:'Line 15 is let next_seat = seat;. Can line 16 still use seat?',
+       opts:[
+        {t:'No, seat moved out, like pass did',ok:false,why:'That is what happens to a String. A plain integer is copied instead, so the old name keeps working.'},
+        {t:'Yes, both names keep their own 12',ok:true,why:'An integer is copied, which costs a few bytes and nothing on the heap. Only a value that owns a heap buffer must move.'}]},
+     s:ST([MV('pass'),INT('seat',12),INT('next_seat',12)],null,[HF(1),HF(2)],['Ticket A17','Admitted A17'])},
+   {line:16, text:'Both names print, with no error.',
+     s:ST([MV('pass'),INT('seat',12),INT('next_seat',12)],null,[HF(1),HF(2)],['Ticket A17','Admitted A17','seat 12, next 12'])},
+   {line:17, text:'The closing brace ends main. Its names disappear with the frame. The integers have nothing to free, and pass owned nothing by then, so no buffer is freed twice.',
+     s:ST([],null,[HF(1),HF(2)],['Ticket A17','Admitted A17','seat 12, next 12'])}
+  ]
+},
+{
+  id:'twice', title:'2. Part B: move twice (labs/m7/broken/use_after_move.rs)',
+  note:'The compiler rejects this program. The steps show what each line would do, then the rejection.',
+  code: COMMON_FNS.concat([
+    'fn main() {',
+    '    let pass = String::from("A17");',
+    '    display(pass);',
+    '    redeem(pass);',
+    '}']),
+  steps:[
+   {line:0, text:'Nothing has run yet. Press Next to run line 10.', s:ST([],null,[])},
+   {line:10, text:'String::from puts the bytes A17 in a heap buffer. pass holds the pointer, a length of 3 and a capacity of 3.',
+     s:ST([S3('pass',1)],null,[HB(1)])},
+   {line:11, text:'display(pass) moves pass into the parameter ticket. pass becomes the white moved-out box. The heap buffer does not change.',
+     s:ST([MV('pass')],FR('display',[S3('ticket',1)]),[HB(1)])},
+   {line:2, text:'display prints the text it owns.',
+     s:ST([MV('pass')],FR('display',[S3('ticket',1)]),[HB(1)],['Ticket A17'])},
+   {line:3, text:'The closing brace of display ends ticket, so buffer 1 is freed. pass is still the moved-out box.',
+     s:ST([MV('pass')],null,[HF(1)],['Ticket A17'])},
+   {line:12, text:'The compiler stops here. pass was moved on line 11, and its buffer is already freed, so line 12 would hand redeem a pointer to nothing. Real Rust reports this before anything runs, so no output appears. Repair: display(pass.clone()), which is program 1.',
+     predict:{q:'Line 12 is redeem(pass);. What does the compiler do?',
+       opts:[
+        {t:'It runs, because pass still holds A17',ok:false,why:'pass was moved into display on line 11. The buffer was freed when display ended.'},
+        {t:'It stops with E0382: pass was moved on line 11',ok:true,why:'The compiler tracks the single owner. After the move, the name pass cannot be used again.'},
+        {t:'It runs and prints an empty ticket',ok:false,why:'Rust never lets a name read freed memory. The error comes before the program runs.'}]},
+     s:ST([MV('pass')],null,[HF(1)],[],E_USE)}
+  ]
+},
+{
+  id:'door', title:'3. Move to another name (labs/m7/broken/move_to_variable.rs)',
+  note:'The compiler rejects this program. The steps show what each line would do, then the rejection, then the repair.',
+  code:[
+    'fn main() {',
+    '    let pass = String::from("A17");',
+    '    let door = pass;',
+    '    println!("door has {door}");',
+    '    println!("queue still has {pass}");',
+    '}'],
+  steps:[
+   {line:0, text:'Nothing has run yet. Press Next to run line 2.', s:ST([],null,[])},
+   {line:2, text:'String::from puts the bytes A17 in a heap buffer. pass holds the pointer, a length of 3 and a capacity of 3.',
+     s:ST([S3('pass',1)],null,[HB(1)])},
+   {line:3, text:'let door = pass; moves the pointer, length and capacity into door. pass becomes the white moved-out box. The heap buffer does not move and is not copied.',
+     s:ST([MV('pass'),S3('door',1)],null,[HB(1)])},
+   {line:4, text:'door owns the buffer, so printing it works.',
+     s:ST([MV('pass'),S3('door',1)],null,[HB(1)],['door has A17'])},
+   {line:5, text:'The compiler stops here. pass was moved on line 3, so line 5 may not look at it. Real Rust reports this before anything runs, so no output appears.',
+     predict:{q:'Line 5 prints pass after the move. What happens?',
+       opts:[
+        {t:'It stops with E0382: pass was moved to door',ok:true,why:'After let door = pass; the only owner is door. The old name is unusable, even just to print it.'},
+        {t:'It prints: queue still has A17',ok:false,why:'Both names would then point at one buffer, and both would try to free it. Rust prevents that at compile time.'},
+        {t:'It prints an empty line',ok:false,why:'Rust does not blank the old name. It refuses the program instead.'}]},
+     s:ST([MV('pass'),S3('door',1)],null,[HB(1)],[],E_BORROW)},
+   {line:6, gone:[5], text:'Delete line 5 and the program compiles. At the closing brace door, the only owner, goes out of scope and buffer 1 is freed once.',
+     s:ST([],null,[HF(1)],['door has A17'])}
+  ]
+}
+];
+
+/* Pure stepping logic: no DOM. */
+function createNav(programs){
+  const nav = {prog:0, i:0, answers:{}};
+  const key = ()=>nav.prog+':'+nav.i;
+  const steps = ()=>programs[nav.prog].steps;
+  nav.view = function(){
+    const st = steps()[nav.i];
+    const a = nav.answers[key()];
+    const pending = !!(st.predict && a === undefined);
+    return {prog:nav.prog, i:nav.i, last:nav.i===steps().length-1, step:st,
+      pending:pending, answer:a, line:st.line,
+      state: pending ? steps()[nav.i-1].s : st.s,
+      prev: pending || nav.i===0 ? null : steps()[nav.i-1].s};
+  };
+  nav.next = function(){
+    const v = nav.view();
+    if(v.pending){ nav.answers[key()] = {skipped:true}; return; }
+    if(nav.i < steps().length-1) nav.i++;
+  };
+  nav.back = function(){ if(nav.i>0) nav.i--; };
+  nav.answer = function(k){ if(nav.view().pending) nav.answers[key()] = {pick:k}; };
+  nav.reset = function(){ nav.i=0; nav.answers={}; };
+  nav.select = function(p){ nav.prog=p; nav.i=0; nav.answers={}; };
+  nav.tally = function(){
+    let right=0,total=0;
+    programs.forEach((p,pi)=>p.steps.forEach((s,si)=>{
+      const a = nav.answers[pi+':'+si];
+      if(s.predict && a && a.pick!==undefined){ total++; if(s.predict.opts[a.pick].ok) right++; }
+    }));
+    return {right:right,total:total};
+  };
+  return nav;
+}
+
+function describe(s){
+  const bits = [];
+  const vtext = v=> v.k==='str' ? v.n+': a String with a pointer to buffer '+v.buf+', length '+v.len+', capacity '+v.cap
+    : v.k==='int' ? v.n+': the integer '+v.v : v.n+': moved out, cannot be used';
+  const mainTxt = s.main.length ? s.main.map(vtext).join('; ') : 'empty';
+  bits.push('Stack, frame of main: '+mainTxt+'.');
+  if(s.callee) bits.push('Stack, frame of '+s.callee.name+': '+s.callee.vars.map(vtext).join('; ')+'.');
+  bits.push(s.heap.length ? 'Heap: '+s.heap.map(h=>'buffer '+h.id+(h.freed?' is freed':' holds '+h.text)).join('; ')+'.' : 'Heap: empty.');
+  if(s.err) bits.push('Compiler error '+s.err.code+': '+s.err.first+'.');
+  return bits.join(' ');
+}
+/*DATA-END*/
+
+/* ---------- DOM layer ---------- */
+(function(){
+  if(typeof document === 'undefined') return;
+  const nav = createNav(PROGRAMS);
+  const $ = id=>document.getElementById(id);
+  const esc = s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  let lastAction = 'init';
+
+  const sel = $('prog');
+  PROGRAMS.forEach((p,i)=>{ const o=document.createElement('option'); o.value=i; o.textContent=p.title; sel.appendChild(o); });
+  sel.addEventListener('change',()=>{ nav.select(+sel.value); lastAction='reset'; render(); });
+
+  /* picture */
+  const W=420, STX=8, STW=204, HPX=268, HPW=144;
+  function strBox(v,y,chg){
+    const h=78;
+    let s='<g class="rough"><rect x="'+(STX+6)+'" y="'+y+'" width="'+(STW-12)+'" height="'+h+'" rx="6" fill="#dae8fc" stroke="#1e1e1e" stroke-width="'+(chg?4:2)+'"/></g>';
+    s+='<text x="'+(STX+14)+'" y="'+(y+18)+'" font-size="15">'+esc(v.n)+'<tspan class="gray" font-size="12"> String'+(v.temp?' (temporary)':'')+'</tspan></text>';
+    s+='<text x="'+(STX+14)+'" y="'+(y+38)+'" font-size="14">pointer</text>';
+    s+='<text x="'+(STX+14)+'" y="'+(y+56)+'" font-size="14">length  '+v.len+'</text>';
+    s+='<text x="'+(STX+14)+'" y="'+(y+73)+'" font-size="14">capacity  '+v.cap+'</text>';
+    return {svg:s,h:h,ptrY:y+34,right:STX+STW-6};
+  }
+  function otherBox(v,y,chg){
+    const h=40;
+    let fill = v.k==='moved' ? '#ffffff' : '#dae8fc';
+    let dash = v.k==='moved' ? ' stroke-dasharray="6 4"' : '';
+    let s='<g class="rough"><rect x="'+(STX+6)+'" y="'+y+'" width="'+(STW-12)+'" height="'+h+'" rx="6" fill="'+fill+'" stroke="#1e1e1e" stroke-width="'+(chg?4:2)+'"'+dash+'/></g>';
+    if(v.k==='moved'){
+      s+='<text x="'+(STX+14)+'" y="'+(y+25)+'" font-size="15" class="gray">'+esc(v.n)+'  moved out</text>';
+    } else {
+      s+='<text x="'+(STX+14)+'" y="'+(y+25)+'" font-size="15">'+esc(v.n)+'  <tspan class="mono" font-size="14">'+v.v+'</tspan><tspan class="gray" font-size="12">  integer</tspan></text>';
+    }
+    return {svg:s,h:h};
+  }
+  function frameBlock(name,vars,y,prevVars,arrows,fkey){
+    const labelH=20, gap=8;
+    let s='', cy=y+labelH+4;
+    const body=[];
+    vars.forEach(v=>{
+      const pv=(prevVars||[]).find(p=>p.n===v.n);
+      const chg=!pv || JSON.stringify(pv)!==JSON.stringify(v);
+      const b = v.k==='str' ? strBox(v,cy,chg) : otherBox(v,cy,chg);
+      body.push(b.svg);
+      if(v.k==='str') arrows.push({x:b.right,y:b.ptrY,buf:v.buf});
+      cy+=b.h+gap;
+    });
+    const total = (cy-gap)-y+8 + (vars.length?0:gap+14);
+    const fh = vars.length? total : labelH+30;
+    s+='<g class="rough"><rect x="'+STX+'" y="'+y+'" width="'+STW+'" height="'+fh+'" rx="8" fill="none" stroke="#757575" stroke-width="1.5" stroke-dasharray="5 4"/></g>';
+    if(name!=='frame of main') s+='<text x="'+(STX+10)+'" y="'+(y+15)+'" font-size="13" class="gray">'+esc(name)+'</text>';
+    if(!vars.length) s+='<text x="'+(STX+14)+'" y="'+(y+42)+'" font-size="13" class="gray">empty</text>';
+    s+=body.join('');
+    return {svg:s,bottom:y+fh};
+  }
+  function drawPic(state,prev){
+    const arrows=[];
+    let svg='<text x="'+STX+'" y="14" font-size="16">Stack: frame of main</text><text x="'+HPX+'" y="14" font-size="16">Heap: buffer</text>';
+    let y=22;
+    const m=frameBlock('frame of main',state.main,y,prev?prev.main:null,arrows);
+    svg+=m.svg; y=m.bottom+10;
+    if(state.callee){
+      const pc = prev&&prev.callee&&prev.callee.name===state.callee.name ? prev.callee.vars : null;
+      const c=frameBlock('frame of '+state.callee.name,state.callee.vars,y,pc,arrows);
+      svg+=c.svg; y=c.bottom+10;
+    }
+    let hb='';
+    let hy=22, maxH=22;
+    state.heap.forEach(h=>{
+      const top=22+(h.id-1)*74;
+      const ph=prev?prev.heap.find(p=>p.id===h.id):null;
+      const chg=!ph || JSON.stringify(ph)!==JSON.stringify(h);
+      if(h.freed){
+        hb+='<g class="rough"><rect x="'+HPX+'" y="'+top+'" width="'+HPW+'" height="56" rx="6" fill="#f2f2f2" stroke="#757575" stroke-width="'+(chg?3.5:1.5)+'" stroke-dasharray="6 4"/></g>';
+        hb+='<text x="'+(HPX+10)+'" y="'+(top+22)+'" font-size="14" class="gray">buffer '+h.id+'</text>';
+        hb+='<text x="'+(HPX+10)+'" y="'+(top+43)+'" font-size="14" class="gray">freed</text>';
+      } else {
+        hb+='<g class="rough"><rect x="'+HPX+'" y="'+top+'" width="'+HPW+'" height="56" rx="6" fill="#ffe6cc" stroke="#1e1e1e" stroke-width="'+(chg?4:2)+'"/>';
+        for(let c=0;c<h.text.length;c++) hb+='<rect x="'+(HPX+10+c*34)+'" y="'+(top+24)+'" width="30" height="26" fill="#ffffff" stroke="#1e1e1e" stroke-width="1.5"/>';
+        hb+='</g>';
+        hb+='<text x="'+(HPX+10)+'" y="'+(top+17)+'" font-size="13">buffer '+h.id+'</text>';
+        for(let c=0;c<h.text.length;c++) hb+='<text x="'+(HPX+25+c*34)+'" y="'+(top+43)+'" font-size="16" text-anchor="middle" class="mono">'+esc(h.text[c])+'</text>';
+      }
+      maxH=Math.max(maxH,top+56);
+    });
+    svg+=hb;
+    arrows.forEach(a=>{
+      const h=state.heap.find(x=>x.id===a.buf); if(!h||h.freed) return;
+      const ty=22+(a.buf-1)*74+40;
+      svg+='<path d="M'+a.x+','+a.y+' C'+(a.x+34)+','+a.y+' '+(HPX-34)+','+ty+' '+(HPX-2)+','+ty+'" fill="none" stroke="#1e1e1e" stroke-width="2" marker-end="url(#ah)"/>';
+    });
+    const H=Math.max(y,maxH)+8;
+    return '<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="'+esc(describe(state))+'">'+
+      '<defs><filter id="rough" x="-5%" y="-5%" width="110%" height="110%"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="3" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="3"/></filter>'+
+      '<marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M1,1 L9,5 L1,9" fill="none" stroke="#1e1e1e" stroke-width="2"/></marker>'+
+      '<style>.rough{filter:url(#rough)}</style></defs>'+svg+'</svg>';
+  }
+
+  function render(){
+    const p=PROGRAMS[nav.prog], v=nav.view();
+    sel.value=nav.prog;
+    $('progNote').textContent=p.note;
+    /* code */
+    const gone=v.step.gone||[];
+    $('code').innerHTML=p.code.map((ln,idx)=>{
+      const n=idx+1, cur=n===v.line;
+      const hide = gone.indexOf(n)>=0;
+      return '<li class="'+(cur?'cur ':'')+(hide?'gone':'')+'"'+(cur?' aria-current="step"':'')+'><span class="n">'+n+'</span><span>'+esc(ln)+'</span></li>';
+    }).join('');
+    /* picture */
+    $('pic').innerHTML=drawPic(v.state,v.prev);
+    /* panel */
+    const panel=$('panel');
+    const meta='Step '+(v.i)+' of '+(p.steps.length-1)+(v.line?', line '+v.line:'');
+    let sentence='';
+    if(v.pending){
+      const q=v.step.predict;
+      panel.innerHTML='<div class="meta">'+meta+'. Predict first.</div><p>'+esc(q.q)+'</p><div class="opts" role="group" aria-label="Your prediction">'+
+        q.opts.map((o,k)=>'<button type="button" data-k="'+k+'">'+esc(o.t)+'</button>').join('')+'</div>'+
+        '<div class="meta">You can also press Next to skip the question.</div>';
+      panel.querySelectorAll('button[data-k]').forEach(b=>b.addEventListener('click',()=>{ nav.answer(+b.dataset.k); lastAction='answer'; render(); }));
+      sentence='Predict. '+q.q;
+    } else {
+      let verdict='';
+      if(v.step.predict && v.answer){
+        const q=v.step.predict;
+        if(v.answer.skipped) verdict='<p class="verdict">You skipped the prediction. '+esc(q.opts.find(o=>o.ok).why)+'</p>';
+        else { const o=q.opts[v.answer.pick]; verdict='<p class="verdict">'+(o.ok?'Right. ':'Not quite. ')+'You predicted: '+esc(o.t)+'. '+esc(q.opts.find(x=>x.ok).why)+'</p>'; }
+      }
+      panel.innerHTML='<div class="meta">'+meta+'</div>'+verdict+'<p>'+esc(v.step.text)+'</p>';
+      sentence=v.step.text;
+    }
+    /* output */
+    const o=v.pending?(v.i>0?PROGRAMS[nav.prog].steps[v.i-1].s:v.state):v.step.s;
+    let outHtml='<span class="lbl">Output</span>'+o.out.map(esc).join('<br>');
+    if(!o.out.length && !o.err) outHtml+='<span style="color:#757575">(nothing printed yet)</span>';
+    if(o.err){
+      outHtml+='<div class="err"><b>Compiler error '+esc(o.err.code)+'.</b> <span class="plain">'+esc(o.err.plain)+'</span>'+esc(o.err.first)+(o.err.where?'<br>at '+esc(o.err.where):'')+'</div>';
+    }
+    $('out').innerHTML=outHtml;
+    /* controls */
+    $('back').disabled = v.i===0;
+    $('next').disabled = v.last && !v.pending;
+    $('next').textContent = v.pending ? 'Skip question' : (v.last ? 'Done' : 'Next');
+    $('count').textContent='Arrow keys: left for Back, right for Next.';
+    const t=nav.tally();
+    $('tally').textContent = t.total ? 'Predictions right: '+t.right+' of '+t.total : '';
+    $('live').textContent = sentence+' '+describe(v.state);
+    if(v.pending && lastAction==='next'){ const f=panel.querySelector('button[data-k]'); if(f) f.focus(); }
+    else if(lastAction==='answer'){ $('next').focus(); }
+  }
+
+  $('next').addEventListener('click',()=>{ nav.next(); lastAction='next'; render(); });
+  $('back').addEventListener('click',()=>{ nav.back(); lastAction='back'; render(); });
+  $('reset').addEventListener('click',()=>{ nav.reset(); lastAction='reset'; render(); });
+  document.addEventListener('keydown',e=>{
+    if(e.altKey||e.ctrlKey||e.metaKey) return;
+    const tg=e.target&&e.target.tagName;
+    if(tg==='SELECT') return;
+    if(e.key==='ArrowRight'){ e.preventDefault(); if(!$('next').disabled){ nav.next(); lastAction='next'; render(); } }
+    else if(e.key==='ArrowLeft'){ e.preventDefault(); nav.back(); lastAction='back'; render(); }
+  });
+  render();
+})();
+</script>
+</body>
+</html>

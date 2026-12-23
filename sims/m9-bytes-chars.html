@@ -1,0 +1,302 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bytes and characters explorer</title>
+<style>
+:root{
+  --paper:#fff; --ink:#111; --gray:#777; --line:#222;
+  --stack:#dbeafe; --heap:#ffe4c7; --moved:#fff; --ok:#dcf5dc; --bad:#ffd9d6; --mark:#fff3b0;
+}
+*{box-sizing:border-box}
+html{font-size:clamp(14px,0.5vw + 11.5px,18px)}
+body{margin:0;background:var(--paper);color:var(--ink);font-family:"Segoe Print","Bradley Hand","Comic Sans MS","Chalkboard SE",cursive,sans-serif;line-height:1.4}
+#app{max-width:62rem;margin:0 auto;padding:.6rem 16px 1rem}
+h1{font-size:1.15rem;margin:.2rem 0 .1rem}
+.sub{color:var(--gray);font-size:.8rem;margin:0 0 .6rem}
+.box{border:2px solid var(--line);border-radius:10px 14px 9px 13px/13px 9px 14px 10px;padding:.5rem .6rem;background:#fff}
+.row{display:flex;flex-wrap:wrap;gap:.4rem;align-items:center}
+.lbl{font-size:.8rem;color:var(--gray);margin-right:.2rem}
+button{font:inherit;font-size:.9rem;color:var(--ink);background:#fff;border:2px solid var(--line);border-radius:8px 11px 7px 10px/10px 7px 11px 8px;padding:.3rem .7rem;min-height:2.2rem;cursor:pointer}
+button:hover:not(:disabled){background:var(--mark)}
+button:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+button:disabled{color:#aaa;border-color:#bbb;cursor:not-allowed}
+button.on{background:var(--mark);font-weight:bold}
+button.cut{min-width:2.2rem;padding:.2rem .3rem}
+#presets,#nav{margin-bottom:.5rem}
+#main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2.3fr);gap:.6rem}
+#codebox pre{margin:0;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.8rem;white-space:pre-wrap}
+#code div{padding:.1rem .3rem;border-left:4px solid transparent;cursor:default}
+#code div.cur{background:var(--mark);border-left-color:var(--ink)}
+.stk{background:var(--stack);margin:.4rem 0;cursor:default}
+.stk b{font-size:.85rem}
+.stk .f{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.78rem}
+.heapbox{background:#fffaf4}
+.cap{font-size:.8rem;font-weight:bold;margin:0 0 .3rem}
+#pic{position:relative;margin:.2rem 0 .1rem}
+.g{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr))}
+.g>div{border:1.5px solid var(--line);text-align:center;margin:0 0 0 -1.5px;padding:.15rem 0;cursor:default;min-width:0;overflow:hidden}
+.chars>div{background:#fff;font-size:1.05rem}
+.chars>div.hl{background:var(--mark)}
+.chars>div.badc{background:var(--bad)}
+.bytes>div{background:var(--heap);font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.72rem}
+.bytes>div.hl{background:var(--mark)}
+.bytes>div.in{background:#ffc78a}
+.bytes>div.badc{background:var(--bad)}
+.idx>div{border:none;font-size:.66rem;color:var(--gray);padding:0}
+.barwrap{position:relative;height:2.6rem;margin-top:.15rem}
+.bar{position:absolute;top:.1rem;height:1.5rem;border:2px solid var(--line);border-radius:6px;background:var(--stack);font-size:.72rem;text-align:center;overflow:hidden;white-space:nowrap;padding:0 2px;cursor:default}
+.bar.empty{width:0;border-width:0 0 0 4px;border-radius:0}
+.bar.bad{background:repeating-linear-gradient(45deg,var(--bad),var(--bad) 6px,#fff 6px,#fff 12px);border-style:dashed}
+.cutline{position:absolute;top:-4.4rem;bottom:2.6rem;width:0;border-left:3px dashed var(--ink);pointer-events:none}
+.cutlab{position:absolute;top:1.8rem;font-size:.7rem;white-space:nowrap;transform:translateX(-50%);cursor:default}
+#say{font-size:.95rem;margin:.5rem 0}
+#result{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.8rem;min-height:2.6rem;white-space:pre-wrap;word-break:break-word}
+#result.bad{background:var(--bad)} #result.ok{background:var(--ok)}
+#pick{margin-top:.4rem}
+#pick .row{margin:.2rem 0}
+#pred{margin-top:.4rem}
+#pred p{margin:.1rem 0 .3rem;font-weight:bold;font-size:.9rem}
+#log{max-height:6.5rem;overflow:auto;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.72rem;background:#f6f6f6;cursor:default}
+#log div{padding:.05rem .2rem}
+#challenge{margin-top:.5rem}
+#challenge ol{margin:.2rem 0 0;padding-left:0;list-style:none}
+#challenge li{padding:.1rem 0;font-size:.85rem}
+#challenge li::before{content:"\25CB  ";}
+#challenge li.done::before{content:"\25CF  ";}
+#challenge li.done{text-decoration:line-through;color:var(--gray)}
+#challenge.success{background:var(--ok)}
+#note{font-size:.72rem;color:var(--gray);margin-top:.5rem}
+.sr{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
+@media (max-width:620px){
+  #main{grid-template-columns:minmax(0,1fr)}
+  .chars>div{font-size:.85rem}
+  .bytes>div{font-size:.6rem}
+  .idx>div{font-size:.55rem}
+}
+@media (prefers-reduced-motion:reduce){*{animation:none !important;transition:none !important}}
+</style>
+</head>
+<body>
+<div id="app">
+  <h1>Bytes and characters</h1>
+  <p class="sub">Pick a word, press Next, and watch the same bytes be counted two ways and cut into slices.</p>
+
+  <div id="presets" class="row" role="group" aria-label="Choose a word"><span class="lbl">Word:</span></div>
+  <div id="nav" class="row">
+    <button id="back" type="button" title="Go back one step (left arrow)">Back</button>
+    <button id="next" type="button" title="Go forward one step (right arrow)">Next</button>
+    <button id="reset" type="button" title="Start this word again">Reset</button>
+    <span class="lbl" id="stepno"></span>
+  </div>
+
+  <div id="main">
+    <div>
+      <div class="box" id="codebox"><pre id="code"></pre></div>
+      <div class="box stk" id="stackbox"><p class="cap">Stack: frame of main</p><div id="stack"></div></div>
+    </div>
+    <div class="box heapbox">
+      <p class="cap">Heap: buffer <span class="lbl" id="wordlbl"></span></p>
+      <div id="pic" aria-hidden="true">
+        <div class="g chars" id="chars"></div>
+        <div class="g bytes" id="bytes"></div>
+        <div class="g idx" id="idx"></div>
+        <div class="barwrap" id="barwrap"></div>
+      </div>
+      <p id="say"></p>
+      <div id="pick" hidden>
+        <div class="row" role="group" aria-label="Start byte"><span class="lbl">Start at byte</span><span class="row" id="startbtns"></span></div>
+        <div class="row" role="group" aria-label="End byte"><span class="lbl">End at byte</span><span class="row" id="endbtns"></span></div>
+        <div id="pred" hidden>
+          <p>Predict: what does this program do?</p>
+          <div class="row">
+            <button type="button" id="p-text" title="Guess: it prints the slice text">It prints the slice</button>
+            <button type="button" id="p-panic" title="Guess: it stops with a panic">It panics at run time</button>
+          </div>
+        </div>
+      </div>
+      <div id="result" class="box" aria-hidden="true"></div>
+    </div>
+  </div>
+
+  <div id="challenge" class="box">
+    <b>Try this</b>
+    <ol id="steps"></ol>
+    <div id="win" hidden>A character can take more than one byte. Lengths and slice edges count bytes, so a cut must land between characters, or the program panics.</div>
+  </div>
+  <div id="log" class="box" aria-label="Event log"></div>
+  <div class="sr" id="live" aria-live="polite"></div>
+  <p id="note">Teaching model. Every slice result and panic line shown was produced by really running <code>&amp;word[start..end]</code> with rustc, and the exit status was 101 for each panic. The model leaves out a String's capacity, and draws a literal's bytes in the buffer too; a literal's bytes really sit in the program's read-only data, a String's in the heap.</p>
+</div>
+
+<script>
+var DATA = {"café":{"0,0":"","0,1":"c","0,2":"ca","0,3":"caf","0,4":{"p":"end byte index 4 is not a char boundary; it is inside 'é' (bytes 3..5 of string)","x":101},"0,5":"café","1,1":"","1,2":"a","1,3":"af","1,4":{"p":"end byte index 4 is not a char boundary; it is inside 'é' (bytes 3..5 of string)","x":101},"1,5":"afé","2,2":"","2,3":"f","2,4":{"p":"end byte index 4 is not a char boundary; it is inside 'é' (bytes 3..5 of string)","x":101},"2,5":"fé","3,3":"","3,4":{"p":"end byte index 4 is not a char boundary; it is inside 'é' (bytes 3..5 of string)","x":101},"3,5":"é","4,4":{"p":"start byte index 4 is not a char boundary; it is inside 'é' (bytes 3..5 of string)","x":101},"4,5":{"p":"start byte index 4 is not a char boundary; it is inside 'é' (bytes 3..5 of string)","x":101},"5,5":""},"Zoë Brandt":{"0,0":"","0,1":"Z","0,2":"Zo","0,3":{"p":"end byte index 3 is not a char boundary; it is inside 'ë' (bytes 2..4 of string)","x":101},"0,4":"Zoë","0,5":"Zoë ","0,6":"Zoë B","0,7":"Zoë Br","0,8":"Zoë Bra","0,9":"Zoë Bran","0,10":"Zoë Brand","0,11":"Zoë Brandt","1,1":"","1,2":"o","1,3":{"p":"end byte index 3 is not a char boundary; it is inside 'ë' (bytes 2..4 of string)","x":101},"1,4":"oë","1,5":"oë ","1,6":"oë B","1,7":"oë Br","1,8":"oë Bra","1,9":"oë Bran","1,10":"oë Brand","1,11":"oë Brandt","2,2":"","2,3":{"p":"end byte index 3 is not a char boundary; it is inside 'ë' (bytes 2..4 of string)","x":101},"2,4":"ë","2,5":"ë ","2,6":"ë B","2,7":"ë Br","2,8":"ë Bra","2,9":"ë Bran","2,10":"ë Brand","2,11":"ë Brandt","3,3":{"p":"start byte index 3 is not a char boundary; it is inside 'ë' (bytes 2..4 of string)","x":101},"3,4":{"p":"start byte index 3 is not a char boundary; it is inside 'ë' (bytes 2..4 of string)","x":101},"3,5":{"p":"start byte index 3 is not a char boundary; it is inside 'ë' (bytes 2..4 of string)","x":101},"3,6":{"p":"start byte index 3 is not a char boundary; it is inside 'ë' (bytes 2..4 of string)","x":101},"3,7":{"p":"start byte index 3 is not a char boundary; it is inside 'ë' (bytes 2..4 of string)","x":101},"3,8":{"p":"start byte index 3 is not a char boundary; it is inside 'ë' (bytes 2..4 of string)","x":101},"3,9":{"p":"start byte index 3 is not a char boundary; it is inside 'ë' (bytes 2..4 of string)","x":101},"3,10":{"p":"start byte index 3 is not a char boundary; it is inside 'ë' (bytes 2..4 of string)","x":101},"3,11":{"p":"start byte index 3 is not a char boundary; it is inside 'ë' (bytes 2..4 of string)","x":101},"4,4":"","4,5":" ","4,6":" B","4,7":" Br","4,8":" Bra","4,9":" Bran","4,10":" Brand","4,11":" Brandt","5,5":"","5,6":"B","5,7":"Br","5,8":"Bra","5,9":"Bran","5,10":"Brand","5,11":"Brandt","6,6":"","6,7":"r","6,8":"ra","6,9":"ran","6,10":"rand","6,11":"randt","7,7":"","7,8":"a","7,9":"an","7,10":"and","7,11":"andt","8,8":"","8,9":"n","8,10":"nd","8,11":"ndt","9,9":"","9,10":"d","9,11":"dt","10,10":"","10,11":"t","11,11":""},"Ama Boateng":{"0,0":"","0,1":"A","0,2":"Am","0,3":"Ama","0,4":"Ama ","0,5":"Ama B","0,6":"Ama Bo","0,7":"Ama Boa","0,8":"Ama Boat","0,9":"Ama Boate","0,10":"Ama Boaten","0,11":"Ama Boateng","1,1":"","1,2":"m","1,3":"ma","1,4":"ma ","1,5":"ma B","1,6":"ma Bo","1,7":"ma Boa","1,8":"ma Boat","1,9":"ma Boate","1,10":"ma Boaten","1,11":"ma Boateng","2,2":"","2,3":"a","2,4":"a ","2,5":"a B","2,6":"a Bo","2,7":"a Boa","2,8":"a Boat","2,9":"a Boate","2,10":"a Boaten","2,11":"a Boateng","3,3":"","3,4":" ","3,5":" B","3,6":" Bo","3,7":" Boa","3,8":" Boat","3,9":" Boate","3,10":" Boaten","3,11":" Boateng","4,4":"","4,5":"B","4,6":"Bo","4,7":"Boa","4,8":"Boat","4,9":"Boate","4,10":"Boaten","4,11":"Boateng","5,5":"","5,6":"o","5,7":"oa","5,8":"oat","5,9":"oate","5,10":"oaten","5,11":"oateng","6,6":"","6,7":"a","6,8":"at","6,9":"ate","6,10":"aten","6,11":"ateng","7,7":"","7,8":"t","7,9":"te","7,10":"ten","7,11":"teng","8,8":"","8,9":"e","8,10":"en","8,11":"eng","9,9":"","9,10":"n","9,11":"ng","10,10":"","10,11":"g","11,11":""}};
+var WORDS = [
+  {id:"cafe", text:"café", decl:'let word = "café";', v:"word", kind:"literal", fw:'first_word(word)'},
+  {id:"zoe", text:"Zoë Brandt", decl:'let holder = String::from("Zoë Brandt");', v:"holder", kind:"String", fw:'first_word(&holder)'},
+  {id:"ama", text:"Ama Boateng", decl:'let word = "Ama Boateng";', v:"word", kind:"literal", fw:'first_word(word)'}
+];
+var STEPS = 5;
+function enc(t){ var out=[]; var b=unescape(encodeURIComponent(t)); for(var i=0;i<b.length;i++) out.push(b.charCodeAt(i)); return out; }
+function hex(n){ var h=n.toString(16).toUpperCase(); return h.length<2?"0"+h:h; }
+function groups(t){ // [{ch,start,end}]
+  var arr=Array.from(t), pos=0, out=[];
+  for(var i=0;i<arr.length;i++){ var l=enc(arr[i]).length; out.push({ch:arr[i],start:pos,end:pos+l}); pos+=l; }
+  return out;
+}
+function firstWordEnd(t){ var m=/^\s*\S+/.exec(t); if(!m) return 0; return enc(m[0]).length; }
+function lookup(w,s,e){ return DATA[w.text][s+","+e]; }
+function badAt(res,s,e){ // which byte offset the real message names
+  var p=res.p; return p.indexOf("start")===0 ? s : e;
+}
+function lines(w){
+  return [ w.decl,
+    w.v+".len()",
+    w.v+".chars().count()",
+    "let part = &"+w.v+"[start..end];",
+    "first_word("+(w.kind==="String"?"&"+w.v:w.v)+")" ];
+}
+function sentence(w,st){
+  var g=groups(w.text), n=enc(w.text).length, c=g.length;
+  if(st===0) return "The word is stored as "+n+" bytes in one buffer. The stack box holds a pointer to the first byte and a length of "+n+". Characters are drawn above the bytes.";
+  if(st===1) return "len() counts bytes, so it gives "+n+". It reads the length already stored in the stack box.";
+  if(st===2) return "chars().count() walks the bytes and counts characters, so it gives "+c+(n!==c?". One character takes more than one byte, so the two numbers differ.":". Every character here takes one byte, so both numbers match.");
+  if(st===3) return "A slice is a pointer plus a length that covers a run of the same bytes. No bytes are copied. Pick a start and an end, then predict.";
+  var fe=firstWordEnd(w.text);
+  return "first_word returns a slice of its input: a pointer to byte 0 and a length of "+fe+". It copies nothing and cuts only where a word ends, which is always between characters.";
+}
+/* pure view of the state */
+function view(S){
+  var w=WORDS[S.word], g=groups(w.text), n=enc(w.text).length, st=S.step, v={};
+  v.line=st; v.sentence=sentence(w,st); v.n=n; v.groups=g;
+  v.stack=[{name:w.v+(w.kind==="String"?" (String)":" (&str)"), f:"ptr -> byte 0, len = "+n}];
+  v.hlBytes=[]; v.hlChars=[]; v.bar=null; v.result=""; v.resultClass=""; v.pick=false; v.pred=false; v.badChar=null; v.cut=null; v.count=null;
+  if(st===1){ for(var i=0;i<n;i++) v.hlBytes.push(i); v.result="word.len() = "+n; v.resultClass="ok"; v.count="bytes: "+n; }
+  if(st===2){ for(var j=0;j<g.length;j++) v.hlChars.push(j); v.result="word.chars().count() = "+g.length; v.resultClass="ok"; v.count="characters: "+g.length; }
+  if(st===3){
+    v.pick=true;
+    if(S.s!==null && S.e!==null){
+      var res=lookup(w,S.s,S.e); v.pred=true;
+      v.bar={s:S.s,e:S.e,bad:false};
+      v.stack.push({name:"part (&str)", f:"ptr -> byte "+S.s+", len = "+(S.e-S.s)});
+      if(S.pred===null){ v.result="(predict first)"; }
+      else if(typeof res==="string"){
+        v.result="part = \""+res+"\"   (no bytes copied)"; v.resultClass="ok";
+        for(var k=S.s;k<S.e;k++) v.hlBytes.push(k);
+      } else {
+        var at=badAt(res,S.s,S.e); v.bar.bad=true; v.cut=at;
+        for(var q=0;q<g.length;q++) if(g[q].start<at&&at<g[q].end){ v.badChar=q; }
+        v.result="thread 'main' panicked\n"+res.p+"\nexit status: "+res.x; v.resultClass="bad";
+        v.stack[1].f="never built: the program stopped";
+      }
+    }
+  }
+  if(st===4){
+    var fe=firstWordEnd(w.text), r=lookup(w,0,fe);
+    v.bar={s:0,e:fe,bad:false};
+    v.stack=[{name:w.v+(w.kind==="String"?" (String)":" (&str)"), f:"ptr -> byte 0, len = "+n},
+             {name:"returned slice", f:"ptr -> byte 0, len = "+fe}];
+    for(var m=0;m<fe;m++) v.hlBytes.push(m);
+    v.result=w.fw+" = \""+r+"\"   (no bytes copied)"; v.resultClass="ok";
+  }
+  return v;
+}
+function stateText(S){
+  var v=view(S), t="Step "+(S.step+1)+" of "+STEPS+". "+v.sentence;
+  if(v.bar) t+=" Slice covers bytes "+v.bar.s+" to "+v.bar.e+".";
+  if(v.result) t+=" Result: "+v.result.replace(/\n/g," ");
+  return t;
+}
+/* state + transitions */
+var S={word:0,step:0,s:null,e:null,pred:null}, seen={len:false,ok:false,panic:false};
+function logLines(){return LOG;} var LOG=[];
+function log(t){ LOG.push(t); }
+function setWord(i){ S={word:i,step:0,s:null,e:null,pred:null}; log("$ word: "+WORDS[i].text); }
+function go(d){
+  var ns=Math.max(0,Math.min(STEPS-1,S.step+d)); if(ns===S.step) return;
+  S.step=ns; S.s=null; S.e=null; S.pred=null;
+  if(ns===2) seen.len=true;
+  var w=WORDS[S.word];
+  if(ns===1) log(w.v+".len() -> "+enc(w.text).length);
+  if(ns===2) log(w.v+".chars().count() -> "+groups(w.text).length);
+  if(ns===4) log(w.fw+" -> slice of the input");
+}
+function reset(){ setWord(S.word); }
+function pickS(x){ S.s=x; if(S.e!==null&&S.e<x) S.e=null; S.pred=null; }
+function pickE(x){ S.e=x; S.pred=null; }
+function predict(guess){
+  if(S.s===null||S.e===null||S.pred!==null) return;
+  S.pred=guess; var w=WORDS[S.word], res=lookup(w,S.s,S.e), ok=typeof res==="string";
+  var right=(guess==="text")===ok;
+  log("&"+w.v+"["+S.s+".."+S.e+"] -> "+(ok?'"'+res+'"':"panic, exit status "+res.x)+(right?"  (you predicted right)":"  (you predicted wrong)"));
+  if(ok){ if(WORDS[S.word].text==="café") seen.ok=true; } else if(WORDS[S.word].text==="café") seen.panic=true;
+}
+function challengeState(){ return [seen.len, seen.ok, seen.panic]; }
+
+/* ---------- DOM ---------- */
+function $(id){ return document.getElementById(id); }
+function mk(tag,cls,txt){ var e=document.createElement(tag); if(cls) e.className=cls; if(txt!==undefined) e.textContent=txt; return e; }
+function render(){
+  var w=WORDS[S.word], v=view(S), n=v.n;
+  var pr=$("presets").querySelectorAll("button");
+  for(var i=0;i<pr.length;i++) pr[i].className = (i===S.word?"on":"");
+  $("back").disabled=S.step===0; $("next").disabled=S.step===STEPS-1;
+  $("stepno").textContent="Step "+(S.step+1)+" of "+STEPS;
+  $("wordlbl").textContent="(\""+w.text+"\")";
+  var L=lines(w), code=$("code"); code.textContent="";
+  for(var a=0;a<L.length;a++){ var d=mk("div",a===v.line?"cur":"",L[a]); if(a===v.line) d.setAttribute("aria-current","step"); code.appendChild(d); }
+  var stk=$("stack"); stk.textContent="";
+  for(var b=0;b<v.stack.length;b++){ var s1=mk("div","f"); s1.appendChild(mk("b","",v.stack[b].name)); s1.appendChild(mk("div","f",v.stack[b].f)); s1.style.marginBottom=".3rem"; stk.appendChild(s1); }
+  ["chars","bytes","idx"].forEach(function(id){ $(id).style.setProperty("--n",n); $(id).textContent=""; });
+  var bytes=enc(w.text);
+  v.groups.forEach(function(g,gi){
+    var c=mk("div",(v.hlChars.indexOf(gi)>=0?"hl ":"")+(v.badChar===gi?"badc":""),g.ch+(v.hlChars.length?" "+(gi+1):""));
+    c.style.gridColumn=(g.start+1)+" / "+(g.end+1); $("chars").appendChild(c);
+  });
+  bytes.forEach(function(x,i){
+    var cls=v.hlBytes.indexOf(i)>=0?"hl":""; if(v.badChar!==null&&i>=v.groups[v.badChar].start&&i<v.groups[v.badChar].end) cls="badc";
+    $("bytes").appendChild(mk("div",cls,hex(x))); $("idx").appendChild(mk("div","",String(i)));
+  });
+  var bw=$("barwrap"); bw.textContent="";
+  if(v.bar){
+    var bar=mk("div","bar"+(v.bar.bad?" bad":"")+(v.bar.e===v.bar.s?" empty":""), v.bar.bad?"panic":(v.bar.e===v.bar.s?"":"ptr + len "+(v.bar.e-v.bar.s)));
+    bar.style.left=(v.bar.s/n*100)+"%"; bar.style.width=((v.bar.e-v.bar.s)/n*100)+"%"; bw.appendChild(bar);
+    var lab=mk("div","cutlab","bytes "+v.bar.s+".."+v.bar.e); lab.style.left=((v.bar.s+v.bar.e)/2/n*100)+"%"; bw.appendChild(lab);
+  } else if(v.count){ bw.appendChild(mk("div","cutlab",v.count)).style.left="50%"; }
+  $("pick").hidden=!v.pick; $("pred").hidden=!v.pred||S.pred!==null;
+  var sb=$("startbtns"), eb=$("endbtns"); sb.textContent=""; eb.textContent="";
+  if(v.pick){
+    for(var k=0;k<=n;k++){ (function(k){
+      var x=mk("button","cut"+(S.s===k?" on":""),String(k)); x.type="button"; x.title="Start the slice at byte "+k; x.setAttribute("aria-label","start "+k); x.onclick=function(){ pickS(k); render(); say(); }; sb.appendChild(x);
+      var y=mk("button","cut"+(S.e===k?" on":""),String(k)); y.type="button"; y.title="End the slice at byte "+k; y.setAttribute("aria-label","end "+k); y.disabled=S.s===null||k<S.s; y.onclick=function(){ pickE(k); render(); say(); }; eb.appendChild(y);
+    })(k); }
+  }
+  $("say").textContent=v.sentence;
+  var r=$("result"); r.textContent=v.result||" "; r.className="box "+v.resultClass;
+  var cs=challengeState(), li=$("steps").children;
+  for(var c=0;c<li.length;c++) li[c].className=cs[c]?"done":"";
+  var all=cs[0]&&cs[1]&&cs[2]; $("win").hidden=!all; $("challenge").className="box"+(all?" success":"");
+  $("log").textContent=""; LOG.forEach(function(t){ $("log").appendChild(mk("div","",t)); }); $("log").scrollTop=1e6;
+}
+function say(){ $("live").textContent=stateText(S); }
+function init(){
+  WORDS.forEach(function(w,i){ var b=mk("button","",w.text); b.type="button"; b.title="Use the word "+w.text; b.onclick=function(){ setWord(i); render(); say(); }; $("presets").appendChild(b); });
+  ["See that the byte count and the character count differ (step 3, on the word café).",
+   "On café, pick a start and end that fall between characters, and predict. You get text back.",
+   "On café, pick a cut inside é (byte 4), and predict. The program panics with exit status 101."].forEach(function(t){ $("steps").appendChild(mk("li","",t)); });
+  $("back").onclick=function(){ go(-1); render(); say(); };
+  $("next").onclick=function(){ go(1); render(); say(); };
+  $("reset").onclick=function(){ reset(); render(); say(); };
+  $("p-text").onclick=function(){ predict("text"); render(); say(); };
+  $("p-panic").onclick=function(){ predict("panic"); render(); say(); };
+  document.addEventListener("keydown",function(ev){
+    if(ev.key==="ArrowRight"){ go(1); render(); say(); } else if(ev.key==="ArrowLeft"){ go(-1); render(); say(); }
+  });
+  setWord(0); render(); say();
+}
+if(typeof document!=="undefined" && document.getElementById){ init(); }
+if(typeof window!=="undefined") window.__sim={view:view,S:function(){return S;},go:go,setWord:setWord,pickS:pickS,pickE:pickE,predict:predict,reset:reset,WORDS:WORDS,STEPS:STEPS,lines:lines,stateText:stateText,challengeState:challengeState,firstWordEnd:firstWordEnd,groups:groups,enc:enc,DATA:DATA};
+</script>
+</body>
+</html>
