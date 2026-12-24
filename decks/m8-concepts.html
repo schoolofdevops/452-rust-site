@@ -182,6 +182,11 @@ footer, header, hgroup, main, menu, nav, section {
   @media print { .cf-ux-hud, .kbd-hint { display:none !important; } }
   html.fonts-ready .cf-ux-hud, html.cf-video-capture .cf-ux-hud { display:none !important; }
 
+  /* ---- Video rules (course 452, D62): apply only inside the video page (#root) ---- */
+  #root .reveal svg g.fragment{ transform:none !important; }
+  #root .mono{ font-family:'JetBrains Mono', Menlo, monospace; }
+  #root .mono-sm{ font-family:'JetBrains Mono', Menlo, monospace; }
+
 </style>
 </head>
 <body>
